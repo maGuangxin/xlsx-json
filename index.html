@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XLSX → JSON</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@300;500;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --surface2: #1a1a28;
+      --border: #2a2a40;
+      --accent: #7c6af7;
+      --accent2: #e879f9;
+      --text: #e8e8f0;
+      --text-dim: #6b6b88;
+      --text-muted: #3a3a55;
+      --green: #4ade80;
+      --radius: 12px;
+    }
+
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Space Grotesk', sans-serif; overflow-x: hidden; }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 48px 48px;
+      opacity: 0.35; pointer-events: none; z-index: 0;
+    }
+    body::after {
+      content: '';
+      position: fixed; top: -40%; left: -20%; width: 60%; height: 80%;
+      background: radial-gradient(ellipse, rgba(124,106,247,0.12) 0%, transparent 70%);
+      pointer-events: none; z-index: 0;
+    }
+
+    .wrap {
+      position: relative; z-index: 1; min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+      padding: 60px 24px 80px;
+    }
+
+    header { text-align: center; margin-bottom: 52px; animation: fadeDown 0.7s ease both; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(124,106,247,0.12); border: 1px solid rgba(124,106,247,0.3);
+      border-radius: 999px; padding: 6px 16px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px;
+      letter-spacing: 0.08em; color: var(--accent); text-transform: uppercase; margin-bottom: 20px;
+    }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s ease-in-out infinite; }
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 3.8rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1;
+      background: linear-gradient(135deg, #ffffff 30%, #7c6af7 70%, #e879f9 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .subtitle { margin-top: 14px; color: var(--text-dim); font-size: 1rem; font-weight: 300; }
+
+    .drop-zone {
+      width: 100%; max-width: 680px;
+      border: 2px dashed var(--border); border-radius: 20px;
+      padding: 64px 40px; text-align: center; cursor: pointer;
+      transition: all 0.25s ease;
+      background: rgba(17,17,24,0.6); backdrop-filter: blur(12px);
+      position: relative; overflow: hidden;
+      animation: fadeUp 0.7s 0.1s ease both;
+    }
+    .drop-zone::before {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(124,106,247,0.08) 0%, transparent 60%);
+      transition: opacity 0.3s; opacity: 0;
+    }
+    .drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent); background: rgba(124,106,247,0.04); transform: translateY(-2px); box-shadow: 0 20px 60px rgba(124,106,247,0.15); }
+    .drop-zone:hover::before, .drop-zone.drag-over::before { opacity: 1; }
+    .drop-zone input { display: none; }
+    .drop-icon { width: 64px; height: 64px; margin: 0 auto 20px; background: var(--surface2); border: 1px solid var(--border); border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 28px; transition: transform 0.3s ease; }
+    .drop-zone:hover .drop-icon { transform: scale(1.1) rotate(-3deg); }
+    .drop-label { font-size: 1.05rem; font-weight: 500; color: var(--text); margin-bottom: 8px; }
+    .drop-sub { font-size: 0.82rem; color: var(--text-dim); font-family: 'JetBrains Mono', monospace; }
+    .drop-btn { display: inline-block; margin-top: 20px; padding: 10px 28px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.03em; cursor: pointer; transition: opacity 0.2s, transform 0.2s; border: none; position: relative; z-index: 1; }
+    .drop-btn:hover { opacity: 0.85; transform: scale(1.03); }
+
+    #sheet-tabs { width: 100%; max-width: 1100px; gap: 8px; flex-wrap: wrap; margin-top: 36px; animation: fadeUp 0.4s ease both; display: none; }
+    .tab { padding: 7px 18px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--text-dim); font-size: 0.8rem; font-family: 'JetBrains Mono', monospace; cursor: pointer; transition: all 0.2s; }
+    .tab:hover { border-color: var(--accent); color: var(--text); }
+    .tab.active { background: rgba(124,106,247,0.15); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+    #controls { width: 100%; max-width: 1100px; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; animation: fadeUp 0.4s 0.05s ease both; display: none; }
+    .stat-pill { display: flex; align-items: center; gap: 6px; padding: 6px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; font-size: 0.78rem; font-family: 'JetBrains Mono', monospace; color: var(--text-dim); }
+    .stat-pill span { color: var(--green); font-weight: 700; }
+    .spacer { flex: 1; }
+    #search-box { padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.82rem; font-family: 'Space Grotesk', sans-serif; outline: none; width: 220px; transition: border-color 0.2s; }
+    #search-box:focus { border-color: var(--accent); }
+    #search-box::placeholder { color: var(--text-muted); }
+    .ctrl-btn { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); font-size: 0.8rem; font-family: 'Space Grotesk', sans-serif; cursor: pointer; transition: all 0.2s; }
+    .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .ctrl-btn.primary { background: rgba(124,106,247,0.15); border-color: var(--accent); color: var(--accent); }
+
+    #output { width: 100%; max-width: 1100px; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; animation: fadeUp 0.4s 0.1s ease both; display: none; }
+    .output-header { display: flex; align-items: center; gap: 10px; padding: 12px 20px; background: var(--surface2); border-bottom: 1px solid var(--border); }
+    .traffic { display: flex; gap: 6px; }
+    .traffic-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .output-title { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--text-dim); letter-spacing: 0.05em; }
+    #json-output { padding: 24px; max-height: 620px; overflow-y: auto; overflow-x: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; line-height: 1.7; color: var(--text); white-space: pre; tab-size: 2; }
+    #json-output::-webkit-scrollbar { width: 6px; height: 6px; }
+    #json-output::-webkit-scrollbar-track { background: transparent; }
+    #json-output::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .jk { color: #a78bfa; }
+    .js { color: #6ee7b7; }
+    .jn { color: #fbbf24; }
+    .jb { color: #f87171; }
+
+    mark { background: rgba(251,191,36,0.35); color: #fbbf24; border-radius: 2px; }
+
+    #toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(80px); background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 22px; font-size: 0.82rem; color: var(--text); z-index: 100; transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1); pointer-events: none; }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    @keyframes fadeDown { from { opacity:0; transform:translateY(-20px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeUp   { from { opacity:0; transform:translateY(20px);  } to { opacity:1; transform:translateY(0); } }
+    @keyframes pulse    { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge"><span class="badge-dot"></span>文件解析工具</div>
+    <h1>XLSX → JSON</h1>
+    <p class="subtitle">拖放任意 Excel 文件，即刻转为结构化 JSON 数据</p>
+  </header>
+
+  <div class="drop-zone" id="drop-zone">
+    <input type="file" id="file-input" accept=".xlsx,.xls,.csv" />
+    <div class="drop-icon">📊</div>
+    <div class="drop-label">拖放 Excel 文件到此处</div>
+    <div class="drop-sub">.xlsx · .xls · .csv &nbsp;|&nbsp; 支持合并单元格 · 多工作表</div>
+    <button class="drop-btn" id="select-btn">选择文件</button>
+  </div>
+
+  <div id="sheet-tabs"></div>
+
+  <div id="controls">
+    <div class="stat-pill">数据行 <span id="v-rows">—</span></div>
+    <div class="stat-pill">字段数 <span id="v-cols">—</span></div>
+    <div class="stat-pill">工作表 <span id="v-sheet">—</span></div>
+    <div class="spacer"></div>
+    <input id="search-box" type="text" placeholder="🔍  搜索 JSON…" oninput="renderHighlight()" />
+    <button class="ctrl-btn primary" onclick="copyJSON()">⎘ 复制 JSON</button>
+    <button class="ctrl-btn" onclick="downloadJSON()">↓ 下载</button>
+  </div>
+
+  <div id="output">
+    <div class="output-header">
+      <div class="traffic">
+        <div class="traffic-dot" style="background:#ff5f57"></div>
+        <div class="traffic-dot" style="background:#febc2e"></div>
+        <div class="traffic-dot" style="background:#28c840"></div>
+      </div>
+      <div class="output-title" id="output-title">output.json</div>
+    </div>
+    <div id="json-output"></div>
+  </div>
+
+</div>
+<div id="toast"></div>
+
+<script>
+  let workbook = null;
+  let allSheetData = {};
+  let currentSheet = null;
+  let rawJSON = '';
+
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); if (e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]); });
+  fileInput.addEventListener('change', e => { if (e.target.files[0]) processFile(e.target.files[0]); });
+  document.getElementById('select-btn').addEventListener('click', () => fileInput.click());
+
+  function processFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        workbook = XLSX.read(data, { type: 'array', cellDates: true, cellNF: true, sheetStubs: true });
+        allSheetData = {};
+        workbook.SheetNames.forEach(name => { allSheetData[name] = sheetToJSON(workbook.Sheets[name]); });
+        buildTabs(workbook.SheetNames);
+        switchSheet(workbook.SheetNames[0]);
+        document.getElementById('controls').style.display = 'flex';
+        document.getElementById('output').style.display = 'block';
+        document.getElementById('output-title').textContent = file.name.replace(/\.[^.]+$/, '') + '.json';
+        document.getElementById('v-sheet').textContent = workbook.SheetNames.length;
+        toast('✅ 解析成功：' + file.name);
+      } catch(err) {
+        toast('❌ 解析失败：' + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function sheetToJSON(sheet) {
+    if (!sheet['!ref']) return [];
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const merges = sheet['!merges'] || [];
+
+    // Map non-top-left merged cells to their top-left address
+    const mergeMap = {};
+    merges.forEach(m => {
+      const src = XLSX.utils.encode_cell({ r: m.s.r, c: m.s.c });
+      for (let r = m.s.r; r <= m.e.r; r++) {
+        for (let c = m.s.c; c <= m.e.c; c++) {
+          if (r === m.s.r && c === m.s.c) continue;
+          mergeMap[XLSX.utils.encode_cell({ r, c })] = src;
+        }
+      }
+    });
+
+    // Build raw grid
+    const grid = [];
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      const row = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        const resolved = mergeMap[addr] || addr;
+        row.push(cellValue(sheet[resolved]));
+      }
+      grid.push(row);
+    }
+
+    if (grid.length === 0) return [];
+
+    // Header dedup
+    const seen = {};
+    const headers = grid[0].map((h, i) => {
+      let key = (h !== null && h !== '') ? String(h) : 'col_' + (i + 1);
+      if (seen[key] !== undefined) { seen[key]++; key = key + '_' + seen[key]; } else { seen[key] = 0; }
+      return key;
+    });
+
+    return grid.slice(1).map(row => {
+      const obj = {};
+      headers.forEach((k, i) => { obj[k] = row[i] !== undefined ? row[i] : null; });
+      return obj;
+    });
+  }
+
+  function cellValue(cell) {
+    if (!cell) return null;
+    if (cell.t === 'd') return cell.v instanceof Date ? cell.v.toISOString() : String(cell.v);
+    if (cell.t === 'n') return cell.v;
+    if (cell.t === 'b') return cell.v;
+    if (cell.t === 'e') return null;
+    return cell.v !== undefined ? String(cell.v) : null;
+  }
+
+  function buildTabs(names) {
+    const container = document.getElementById('sheet-tabs');
+    container.innerHTML = '';
+    if (names.length <= 1) { container.style.display = 'none'; return; }
+    container.style.display = 'flex';
+    names.forEach(name => {
+      const tab = document.createElement('div');
+      tab.className = 'tab';
+      tab.textContent = name;
+      tab.onclick = () => switchSheet(name);
+      container.appendChild(tab);
+    });
+  }
+
+  function switchSheet(name) {
+    currentSheet = name;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.textContent === name));
+    const data = allSheetData[name] || [];
+    document.getElementById('v-rows').textContent = data.length;
+    document.getElementById('v-cols').textContent = data.length > 0 ? Object.keys(data[0]).length : 0;
+    rawJSON = JSON.stringify(data, null, 2);
+    renderHighlight();
+  }
+
+  function syntaxHL(json) {
+    return json
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"((?:[^"\\]|\\.)*)"\s*:/g, '<span class="jk">"$1"</span>:')
+      .replace(/:\s*"((?:[^"\\]|\\.)*)"([\s,\n\]])/g, ': <span class="js">"$1"</span>$2')
+      .replace(/:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([\s,\n\]])/g, ': <span class="jn">$1</span>$2')
+      .replace(/:\s*(true|false|null)([\s,\n\]])/g, ': <span class="jb">$1</span>$2');
+  }
+
+  function renderHighlight() {
+    const q = document.getElementById('search-box').value.trim();
+    let html = syntaxHL(rawJSON);
+    if (q) {
+      const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      html = html.replace(new RegExp(`(${esc})`, 'gi'), '<mark>$1</mark>');
+    }
+    document.getElementById('json-output').innerHTML = html;
+  }
+
+  function copyJSON() { navigator.clipboard.writeText(rawJSON).then(() => toast('📋 已复制到剪贴板')); }
+
+  function downloadJSON() {
+    const blob = new Blob([rawJSON], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = (currentSheet || 'data') + '.json'; a.click();
+    URL.revokeObjectURL(url);
+    toast('💾 JSON 文件已下载');
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+</script>
+</body>
+</html>
